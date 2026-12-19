@@ -273,17 +273,28 @@ augroup vimrc_filetypes
   " rather than at global scope where they only hit the first buffer.
   autocmd FileType eruby let b:surround_{char2nr('=')} = "<%= \r %>"
   autocmd FileType eruby let b:surround_{char2nr('-')} = "<% \r %>"
-  " Go leans on the language server far more than Ruby: gopls powers these.
-  " Buffer-local so they never shadow the global maps elsewhere -- K in
-  " particular is the 5k motion, so hover lives on gh, not K. :make runs
-  " `go build` through the bundled go compiler (quickfix gets the errors);
-  " tests stay on vim-test, which already speaks `go test`.
+  " Go and C lean on the language server far more than Ruby: gopls and
+  " clangd power these. Buffer-local so they never shadow the global maps
+  " elsewhere -- K in particular is the 5k motion, so hover lives on gh, not
+  " K. For Go, :make runs `go build` through the bundled go compiler
+  " (quickfix gets the errors); tests stay on vim-test (`go test`).
   autocmd FileType go compiler go
-  autocmd FileType go setlocal omnifunc=ale#completion#OmniFunc
-  autocmd FileType go nnoremap <buffer> <silent> gd :ALEGoToDefinition<CR>
-  autocmd FileType go nnoremap <buffer> <silent> gr :ALEFindReferences<CR>
-  autocmd FileType go nnoremap <buffer> <silent> gh :ALEHover<CR>
+  autocmd FileType go,c setlocal omnifunc=ale#completion#OmniFunc
+  autocmd FileType go,c nnoremap <buffer> <silent> gd :ALEGoToDefinition<CR>
+  autocmd FileType go,c nnoremap <buffer> <silent> gr :ALEFindReferences<CR>
+  autocmd FileType go,c nnoremap <buffer> <silent> gh :ALEHover<CR>
+  " C lints as you type; everything else waits for insert-leave/save (see
+  " the ALE block). g:ale_lint_on_text_changed is global-only -- ALE reads
+  " it once when wiring its autocmds -- so C gets its own buffer-local
+  " trigger through ALE's public ale#Queue(), debounced by ale_lint_delay.
+  " clangd keeps the file parsed in memory, so each re-check is cheap.
+  autocmd FileType c autocmd! vimrc_filetypes TextChanged,TextChangedI <buffer>
+        \ call ale#Queue(ale#Var(bufnr(''), 'lint_delay'))
 augroup END
+
+" Vim types *.h as C++ unless told otherwise; in a C codebase that sends
+" every header to the wrong syntax and the wrong ALE linter set.
+let g:c_syntax_for_h = 1
 
 " -------------------- [KEY]
 
@@ -478,6 +489,7 @@ let g:ale_fixers = {
  \   'go': ['goimports'],
  \   'python': ['ruff_format', 'ruff'],
  \   'sh': ['shfmt'],
+ \   'c': ['clang-format'],
  \   'ruby': ['rubocop'],
  \}
 " prettier fixes these only when it is installed, so a machine without it
@@ -492,7 +504,9 @@ endif
 " it rewrite on every save turns one-line edits into large diffs on any repo
 " whose .rubocop.yml disagrees with yours. It stays on <Leader>\, deliberate.
 " gofmt/ruff/shfmt/prettier are canonical formatters, so those do run on save.
-let g:ale_fix_on_save_ignore = { 'ruby': ['rubocop'] }
+" clang-format is in the same boat: with no .clang-format in the repo it
+" applies LLVM style and reflows the whole file. Also on <Leader>\ only.
+let g:ale_fix_on_save_ignore = { 'ruby': ['rubocop'], 'c': ['clang-format'] }
 
 " 'erb' was never a filetype -- .html.erb detects as 'eruby', so that entry
 " never fired. 'prettier' was listed as a linter, but it is a fixer and ALE
@@ -502,10 +516,21 @@ let g:ale_linters = {
  \   'go': ['gopls', 'govet', 'golangci-lint'],
  \   'python': ['ruff'],
  \   'sh': ['shellcheck'],
+ \   'c': ['clangd'],
  \   'ruby': ['rubocop'],
  \   'eruby': ['erb'],
  \   'yaml': ['yamllint'],
  \}
+" ALE starts an LSP only once it finds a project root, and for C that means
+" compile_commands.json, .git, configure, Makefile or CMakeLists.txt. A loose
+" .c file outside any project silently got no diagnostics at all. Keep ALE's
+" own detection, and fall back to the file's directory.
+function! s:ClangdRoot(buffer) abort
+  let l:root = ale#c#FindProjectRoot(a:buffer)
+  return empty(l:root) ? fnamemodify(bufname(a:buffer), ':p:h') : l:root
+endfunction
+let g:ale_root = { 'clangd': function('s:ClangdRoot') }
+
 " Same gating for linters whose tools are not always installed.
 if executable('slim-lint')
   let g:ale_linters.slim = ['slimlint']
