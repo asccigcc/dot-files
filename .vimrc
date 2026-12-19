@@ -1,8 +1,8 @@
 " vimrc configuration file
 " Maintainer:  asccigcc
 " Created:     December 23, 2016
-" Last update: August 30, 2026
-" Version:     0.4.0
+" Last update: December 18, 2026
+" Version:     0.4.1
 "
 " IMPORTANT: Vim has no trailing-comment syntax after :map commands --
 " everything to end of line becomes part of the mapping's RHS. Every
@@ -23,14 +23,22 @@
 if empty(glob("~/.vim/autoload/plug.vim"))
   execute '!mkdir -p ~/.vim/autoload'
   execute '!curl -fLo ~/.vim/autoload/plug.vim https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim'
+  " Downloading plug.vim alone leaves every plugin missing on a fresh machine.
+  autocmd VimEnter * PlugInstall --sync | source $MYVIMRC
 endif
 
-" ALE drives omni-completion off each language server; for Go, gopls gives
-" as-you-type completion (supertab routes <Tab> through omnifunc). Only
+" ALE pops up as-you-type completion from each language server. Only
 " filetypes with an LSP light up -- ruby/python here lint via rubocop/ruff,
-" not a server, so this is effectively Go completion. Must be set before ALE
-" loads, hence up here rather than in the ALE block far below.
+" not a server, so this is effectively Go completion (gopls). <Tab> reaches
+" it through supertab's 'context' mode plus the Go omnifunc set in [EDT];
+" supertab's default <c-p> is plain keyword completion and never asks ALE.
+" Must be set before ALE loads, hence up here rather than in the ALE block.
 let g:ale_completion_enabled = 1
+let g:SuperTabDefaultCompletionType = 'context'
+
+" polyglot bundles a vim-sleuth clone that guesses indent per file and
+" silently overrides the 2-space settings in [EDT]. Must precede plug#begin.
+let g:polyglot_disabled = ['autoindent']
 
 call plug#begin('~/.vim/plugged')
 
@@ -47,7 +55,6 @@ Plug 'ervandew/supertab'
 " --------------------- Editing
 Plug 'tpope/vim-repeat'
 Plug 'tpope/vim-endwise'
-Plug 't9md/vim-ruby-xmpfilter'
 Plug 'dense-analysis/ale'
 Plug 'tpope/vim-commentary'
 Plug 'godlygeek/tabular'
@@ -79,7 +86,6 @@ Plug 'tpope/vim-fugitive'
 Plug 'airblade/vim-gitgutter'
 
 " --------------------- Appearance
-Plug 'ryanoasis/vim-devicons'
 Plug 'vim-airline/vim-airline'
 Plug 'vim-airline/vim-airline-themes'
 
@@ -91,6 +97,11 @@ Plug 'joshdick/onedark.vim'
 Plug 'morhetz/gruvbox'
 Plug 'baeuml/summerfruit256.vim'
 
+" devicons decorates NERDTree and airline, so its docs require it to load
+" after them -- keep it last.
+Plug 'ryanoasis/vim-devicons'
+
+" plug#end() also runs 'filetype plugin indent on' and 'syntax enable'.
 call plug#end()
 
 " matchit ships with Vim -- the standalone plugin was redundant.
@@ -109,7 +120,6 @@ silent! call repeat#invalidate()
 
 " -------------------- [GEN]
 
-set nocompatible
 set encoding=utf-8
 set laststatus=2
 set hidden
@@ -129,17 +139,16 @@ endif
 
 " -------------------- [VUI]
 
-syntax enable
-colorscheme onedark
-
-" Re-apply after any :colorscheme so these survive a theme switch.
+" Registered before :colorscheme so the first load is covered too, and every
+" later theme switch keeps the transparent background.
 augroup vimrc_colors
   autocmd!
   autocmd ColorScheme * highlight Normal guibg=NONE ctermbg=NONE
   autocmd ColorScheme * highlight SignColumn guibg=NONE ctermbg=NONE
 augroup END
-highlight Normal guibg=NONE ctermbg=NONE
-highlight SignColumn guibg=NONE ctermbg=NONE
+" silent! so the first launch on a fresh machine -- before PlugInstall has
+" fetched onedark -- does not stop on E185.
+silent! colorscheme onedark
 
 set showcmd
 set ruler
@@ -198,15 +207,17 @@ set linebreak
 set backspace=indent,eol,start
 set modelines=1
 
-set matchpairs+=<:>
 let g:matchparen_timeout = 2
 let g:matchparen_insert_timeout = 2
 
-" fzf lives under /opt/homebrew on Apple Silicon, /usr/local on Intel.
+" fzf lives under /opt/homebrew on Apple Silicon, /usr/local on Intel. Debian's
+" fzf package ships the base plugin as a plain file under its docs instead.
 if isdirectory('/opt/homebrew/opt/fzf')
   set rtp+=/opt/homebrew/opt/fzf
 elseif isdirectory('/usr/local/opt/fzf')
   set rtp+=/usr/local/opt/fzf
+elseif filereadable('/usr/share/doc/fzf/examples/fzf.vim')
+  source /usr/share/doc/fzf/examples/fzf.vim
 endif
 
 if executable('rg')
@@ -228,12 +239,18 @@ if has('persistent_undo')
   endif
   let &undodir = s:undodir
   set undofile
+  " Undo files hold the full edit history in plain text, so secrets would
+  " outlive their deletion from the file itself.
+  augroup vimrc_noundo_secrets
+    autocmd!
+    autocmd BufReadPre,BufNewFile .env*,*.pem,*.key,*credentials*,*secret*
+          \ setlocal noundofile
+  augroup END
 endif
 
 " blowfish is cryptographically broken; blowfish2 is the supported one.
 set cryptmethod=blowfish2
 
-filetype plugin indent on
 set sessionoptions=blank,buffers,curdir,folds,help,resize,tabpages,winsize
 
 " The old omnifunc block was removed: Vim's own ftplugins already set
@@ -247,7 +264,9 @@ augroup vimrc_filetypes
   autocmd!
   autocmd FileType text,asciidoc setlocal textwidth=80
   autocmd FileType make setlocal noexpandtab
-  autocmd BufRead,BufNewFile *.sass setfiletype sass
+  " <:> only where angle brackets really pair. Globally, % and matchparen
+  " tripped over Ruby's =>, -> and <<.
+  autocmd FileType html,eruby,xml,vue setlocal matchpairs+=<:>
   " Folds are computed but start open, replacing an autocmd that ran zR.
   autocmd FileType ruby setlocal foldlevel=99
   " vim-surround ERB wrappers must be buffer-local, so they belong here
@@ -260,6 +279,7 @@ augroup vimrc_filetypes
   " `go build` through the bundled go compiler (quickfix gets the errors);
   " tests stay on vim-test, which already speaks `go test`.
   autocmd FileType go compiler go
+  autocmd FileType go setlocal omnifunc=ale#completion#OmniFunc
   autocmd FileType go nnoremap <buffer> <silent> gd :ALEGoToDefinition<CR>
   autocmd FileType go nnoremap <buffer> <silent> gr :ALEFindReferences<CR>
   autocmd FileType go nnoremap <buffer> <silent> gh :ALEHover<CR>
@@ -293,12 +313,9 @@ xnoremap K 5k
 nnoremap <Leader>J J
 nnoremap <Leader>K K
 
-" Open a blank line without leaving normal mode. This used to live on
-" o/O directly, which made them unusable for ordinary insertion and
-" broke the debugger mappings below. <Leader>o belongs to fzf :Files,
-" so these use the vim-unimpaired convention instead.
-nnoremap ]<Space> o<Esc>
-nnoremap [<Space> O<Esc>
+" Blank lines without leaving normal mode come from vim-unimpaired's
+" ]<Space> / [<Space> (count-aware, repeatable). Unimpaired only maps keys
+" still free, so defining them here would shadow its better version.
 
 " Clear search highlight
 nnoremap <Leader><Space> :nohlsearch<CR>
@@ -321,10 +338,12 @@ nnoremap <Leader>bf :Buffers<CR>
 nnoremap <Leader>tn :tabnew<CR>
 nnoremap <Leader>tc :tabclose<CR>
 
-" Write / quit everything
-nnoremap <Leader>ww :wall!<CR>
-nnoremap <Leader>wq :wqall!<CR>
-nnoremap <Leader>qq :qall!<CR>
+" Write / quit everything. No '!': it would skip the 'file changed since
+" reading' check (silently clobbering Claude's on-disk edits) and, on :qall,
+" discard unsaved work with no swapfile left to recover it.
+nnoremap <Leader>ww :wall<CR>
+nnoremap <Leader>wq :wqall<CR>
+nnoremap <Leader>qq :qall<CR>
 
 " -------------------- [PUG]
 
@@ -350,7 +369,6 @@ nnoremap <Leader>n :NERDTreeToggle<CR>
 nnoremap <Leader>N :NERDTreeFind<CR>
 let NERDTreeHijackNetrw = 0
 let NERDTreeMouseMode = 1
-let NERDCreateDefaultMappings = 0
 let g:NERDTreeWinPos = "right"
 let NERDTreeShowHidden = 1
 let NERDTreeDirArrows = 1
@@ -461,11 +479,14 @@ let g:ale_fixers = {
  \   'python': ['ruff_format', 'ruff'],
  \   'sh': ['shfmt'],
  \   'ruby': ['rubocop'],
- \   'javascript': ['prettier'],
- \   'vue': ['prettier'],
- \   'json': ['prettier'],
- \   'yaml': ['prettier']
  \}
+" prettier fixes these only when it is installed, so a machine without it
+" does not try to run a missing fixer on every save.
+if executable('prettier')
+  call extend(g:ale_fixers, {
+        \ 'javascript': ['prettier'], 'vue': ['prettier'],
+        \ 'json': ['prettier'], 'yaml': ['prettier']})
+endif
 
 " rubocop's autocorrect is style-opinionated and project-dependent -- letting
 " it rewrite on every save turns one-line edits into large diffs on any repo
@@ -483,10 +504,15 @@ let g:ale_linters = {
  \   'sh': ['shellcheck'],
  \   'ruby': ['rubocop'],
  \   'eruby': ['erb'],
- \   'slim': ['slimlint'],
  \   'yaml': ['yamllint'],
- \   'javascript': ['eslint']
  \}
+" Same gating for linters whose tools are not always installed.
+if executable('slim-lint')
+  let g:ale_linters.slim = ['slimlint']
+endif
+if executable('eslint')
+  let g:ale_linters.javascript = ['eslint']
+endif
 
 nmap <Leader>\ <Plug>(ale_fix)
 
@@ -500,11 +526,13 @@ nnoremap <Leader>e :ALEDetail<CR>
 
 " brakeman is a project-wide security scan, not a buffer linter -- wrong shape
 " for ALE, which is why it cost a second per keystroke. On demand instead.
-nnoremap <Leader>bs :botright new <Bar> terminal brakeman -q --no-progress<CR>
+" :terminal opens its own window, so no 'new'/'vnew' first -- that left an
+" empty [No Name] split behind every time.
+nnoremap <Leader>bs :botright terminal brakeman -q --no-progress<CR>
 
 " Terminal splits
-nnoremap <Leader>tv :botright vnew <Bar> terminal<CR>
-nnoremap <Leader>th :botright new <Bar> terminal<CR>
+nnoremap <Leader>tv :botright vertical terminal<CR>
+nnoremap <Leader>th :botright terminal<CR>
 
 " -------------------- [CLD]
 
