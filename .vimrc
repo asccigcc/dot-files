@@ -1,8 +1,8 @@
 " vimrc configuration file
 " Maintainer:  asccigcc
 " Created:     December 23, 2016
-" Last update: December 18, 2026
-" Version:     0.4.1
+" Last update: December 29, 2026
+" Version:     0.5.0
 "
 " IMPORTANT: Vim has no trailing-comment syntax after :map commands --
 " everything to end of line becomes part of the mapping's RHS. Every
@@ -17,6 +17,8 @@
 "   -> Keymaps                [KEY]
 "   -> Plugin Settings        [PUG]
 "   -> Claude Code           [CLD]
+"
+" Per-language settings are not in this file: see ~/.vim/after/ftplugin/.
 
 " -------------------- [PKG]
 
@@ -27,11 +29,10 @@ if empty(glob("~/.vim/autoload/plug.vim"))
   autocmd VimEnter * PlugInstall --sync | source $MYVIMRC
 endif
 
-" ALE pops up as-you-type completion from each language server. Only
-" filetypes with an LSP light up -- ruby/python here lint via rubocop/ruff,
-" not a server, so this is effectively Go completion (gopls). <Tab> reaches
-" it through supertab's 'context' mode plus the Go omnifunc set in [EDT];
-" supertab's default <c-p> is plain keyword completion and never asks ALE.
+" ALE pops up as-you-type completion from each language server (gopls,
+" clangd, basedpyright). <Tab> reaches it through supertab's 'context' mode
+" plus the omnifunc set per language in ~/.vim/after/ftplugin; supertab's
+" default <c-p> is plain keyword completion and never asks ALE.
 " Must be set before ALE loads, hence up here rather than in the ALE block.
 let g:ale_completion_enabled = 1
 let g:SuperTabDefaultCompletionType = 'context'
@@ -258,39 +259,14 @@ set sessionoptions=blank,buffers,curdir,folds,help,resize,tabpages,winsize
 " yamlcomplete and sasscomplete do not exist in Vim 9 and the python
 " line downgraded completion to the Python 2 implementation.
 
-let ruby_fold = 1
+" Per-language settings live in ~/.vim/after/ftplugin/<filetype>.vim (shared
+" helpers in ~/.vim/autoload/lang.vim). Vim sources each one only when a
+" buffer of that filetype opens, so adding a language is one new file, no
+" edit here, and no startup cost. Only what must exist before a buffer is
+" typed or highlighted stays below.
 
-augroup vimrc_filetypes
-  autocmd!
-  autocmd FileType text,asciidoc setlocal textwidth=80
-  autocmd FileType make setlocal noexpandtab
-  " <:> only where angle brackets really pair. Globally, % and matchparen
-  " tripped over Ruby's =>, -> and <<.
-  autocmd FileType html,eruby,xml,vue setlocal matchpairs+=<:>
-  " Folds are computed but start open, replacing an autocmd that ran zR.
-  autocmd FileType ruby setlocal foldlevel=99
-  " vim-surround ERB wrappers must be buffer-local, so they belong here
-  " rather than at global scope where they only hit the first buffer.
-  autocmd FileType eruby let b:surround_{char2nr('=')} = "<%= \r %>"
-  autocmd FileType eruby let b:surround_{char2nr('-')} = "<% \r %>"
-  " Go and C lean on the language server far more than Ruby: gopls and
-  " clangd power these. Buffer-local so they never shadow the global maps
-  " elsewhere -- K in particular is the 5k motion, so hover lives on gh, not
-  " K. For Go, :make runs `go build` through the bundled go compiler
-  " (quickfix gets the errors); tests stay on vim-test (`go test`).
-  autocmd FileType go compiler go
-  autocmd FileType go,c setlocal omnifunc=ale#completion#OmniFunc
-  autocmd FileType go,c nnoremap <buffer> <silent> gd :ALEGoToDefinition<CR>
-  autocmd FileType go,c nnoremap <buffer> <silent> gr :ALEFindReferences<CR>
-  autocmd FileType go,c nnoremap <buffer> <silent> gh :ALEHover<CR>
-  " C lints as you type; everything else waits for insert-leave/save (see
-  " the ALE block). g:ale_lint_on_text_changed is global-only -- ALE reads
-  " it once when wiring its autocmds -- so C gets its own buffer-local
-  " trigger through ALE's public ale#Queue(), debounced by ale_lint_delay.
-  " clangd keeps the file parsed in memory, so each re-check is cheap.
-  autocmd FileType c autocmd! vimrc_filetypes TextChanged,TextChangedI <buffer>
-        \ call ale#Queue(ale#Var(bufnr(''), 'lint_delay'))
-augroup END
+" Read by the ruby syntax file, which loads after the ftplugin.
+let ruby_fold = 1
 
 " Vim types *.h as C++ unless told otherwise; in a C codebase that sends
 " every header to the wrong syntax and the wrong ALE linter set.
@@ -331,10 +307,6 @@ nnoremap <Leader>K K
 " Clear search highlight
 nnoremap <Leader><Space> :nohlsearch<CR>
 nnoremap \\ :nohlsearch<CR>
-
-" Ruby / JS debugger insertion
-nnoremap <Leader>bp orequire 'pry'; binding.pry<Esc>^
-nnoremap <Leader>db odebugger;<Esc>^
 
 " Bundler
 nnoremap <Leader>bi :!bundle install<CR>
@@ -473,71 +445,16 @@ let g:ale_lint_on_save = 1
 let g:ale_lint_on_enter = 1
 let g:ale_fix_on_save = 1
 
-" Only linters named below run. Without this ALE also runs everything it can
-" autodetect, which is how brakeman and friends creep back in.
+" Only linters a language file names (b:ale_linters in after/ftplugin) run.
+" Without this ALE also runs everything it can autodetect, which is how
+" brakeman and friends creep back in. Fixing on save is the default; a
+" language whose fixer is opinionated rather than canonical (rubocop,
+" clang-format) turns it off for its own buffers.
 let g:ale_linters_explicit = 1
-
-" rubocop 1.31+ keeps a resident server, so each lint skips the ~1s of booting
-" rubocop itself. This is what makes lint-on-save feel immediate.
-let g:ale_ruby_rubocop_options = '--server'
 
 let g:ale_sign_error = '>>'
 let g:ale_sign_warning = '--'
 let g:ale_echo_msg_format = '[%linter%] %s'
-
-let g:ale_fixers = {
- \   'go': ['goimports'],
- \   'python': ['ruff_format', 'ruff'],
- \   'sh': ['shfmt'],
- \   'c': ['clang-format'],
- \   'ruby': ['rubocop'],
- \}
-" prettier fixes these only when it is installed, so a machine without it
-" does not try to run a missing fixer on every save.
-if executable('prettier')
-  call extend(g:ale_fixers, {
-        \ 'javascript': ['prettier'], 'vue': ['prettier'],
-        \ 'json': ['prettier'], 'yaml': ['prettier']})
-endif
-
-" rubocop's autocorrect is style-opinionated and project-dependent -- letting
-" it rewrite on every save turns one-line edits into large diffs on any repo
-" whose .rubocop.yml disagrees with yours. It stays on <Leader>\, deliberate.
-" gofmt/ruff/shfmt/prettier are canonical formatters, so those do run on save.
-" clang-format is in the same boat: with no .clang-format in the repo it
-" applies LLVM style and reflows the whole file. Also on <Leader>\ only.
-let g:ale_fix_on_save_ignore = { 'ruby': ['rubocop'], 'c': ['clang-format'] }
-
-" 'erb' was never a filetype -- .html.erb detects as 'eruby', so that entry
-" never fired. 'prettier' was listed as a linter, but it is a fixer and ALE
-" ignored it. golint was archived by the Go team in 2021; gopls replaces it
-" and starts lazily per Go buffer, so it costs nothing at startup.
-let g:ale_linters = {
- \   'go': ['gopls', 'govet', 'golangci-lint'],
- \   'python': ['ruff'],
- \   'sh': ['shellcheck'],
- \   'c': ['clangd'],
- \   'ruby': ['rubocop'],
- \   'eruby': ['erb'],
- \   'yaml': ['yamllint'],
- \}
-" ALE starts an LSP only once it finds a project root, and for C that means
-" compile_commands.json, .git, configure, Makefile or CMakeLists.txt. A loose
-" .c file outside any project silently got no diagnostics at all. Keep ALE's
-" own detection, and fall back to the file's directory.
-function! s:ClangdRoot(buffer) abort
-  let l:root = ale#c#FindProjectRoot(a:buffer)
-  return empty(l:root) ? fnamemodify(bufname(a:buffer), ':p:h') : l:root
-endfunction
-let g:ale_root = { 'clangd': function('s:ClangdRoot') }
-
-" Same gating for linters whose tools are not always installed.
-if executable('slim-lint')
-  let g:ale_linters.slim = ['slimlint']
-endif
-if executable('eslint')
-  let g:ale_linters.javascript = ['eslint']
-endif
 
 nmap <Leader>\ <Plug>(ale_fix)
 

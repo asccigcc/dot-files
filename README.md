@@ -8,9 +8,16 @@ This repository contains the following dot files:
 
 - **Git** (`.gitconfig`) — aliases, colors, and GPG commit/tag signing. The
   signing key itself is kept out of the repo (see [Machine-local config](#machine-local-config)).
-- **Vim** (`.vimrc`) — vim-plug setup with ALE-driven LSP. Ruby and Go both get
-  linting, format-on-save, completion, and go-to-definition; Go uses `gopls`
-  (`gd` definition, `gr` references, `gh` hover) plus `golangci-lint`.
+- **Vim** (`.vimrc`, `.vim/after/ftplugin/`, `.vim/autoload/lang.vim`) — vim-plug
+  setup with ALE-driven linting and LSP. `.vimrc` holds only shared settings;
+  each language lives in its own `after/ftplugin/<filetype>.vim`, loaded only
+  when a buffer of that type opens, so adding one never touches `.vimrc` or
+  startup time. Ruby (`rubocop`), Python (`ruff` + `basedpyright`), C/C++
+  (`clangd`) and Go (`gopls`, `golangci-lint`) are set up; the language
+  servers give `gd` definition, `gr` references, `gh` hover and completion,
+  and Python and C/C++ re-lint as you type. The tools themselves are not
+  installed by `./setup` — e.g. `brew install llvm` for clangd,
+  `uv tool install basedpyright`.
 - **Zsh** (`.zshrc`) — Oh My Zsh with a curated plugin set.
 - **Bash** (`.bashrc`) — Oh My Bash (when installed) plus the Go/asdf/`~/.local/bin`
   PATH; mainly for the Debian boxes, which run bash.
