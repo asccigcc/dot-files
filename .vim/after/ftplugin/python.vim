@@ -11,3 +11,8 @@ call lang#Ale({
       \ 'fixers': ['ruff_format', 'ruff'],
       \ 'python_pyright_executable': 'basedpyright-langserver',
       \ })
+
+" Same key as binding.pry in ruby.vim. breakpoint() (3.7+) honours
+" PYTHONBREAKPOINT, so ipdb/pdbpp or =0 need no edit to the inserted line.
+nnoremap <buffer> <Leader>bp obreakpoint()<Esc>^
+call lang#UndoMap('<Leader>bp')
