@@ -1,6 +1,9 @@
 # If you come from bash you might have to change your $PATH.
 # export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
 
+# Keep PATH entries unique (nested shells would otherwise re-prepend duplicates).
+typeset -U path PATH
+
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 
@@ -87,6 +90,7 @@ plugins=(
   colored-man-pages
   extract
   history
+  asdf
   zsh-autosuggestions
   zsh-syntax-highlighting
 )
@@ -131,6 +135,9 @@ export PATH="${ASDF_DATA_DIR:-$HOME/.asdf}/shims:$PATH"
 export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
 export PATH="$HOME/.local/bin:$PATH"
 
+
+# Flutter (macOS app bundle; skipped where it is not installed)
+[ -d /Applications/flutter/bin ] && export PATH="/Applications/flutter/bin:$PATH"
 
 # Go binaries
 export PATH="$HOME/go/bin:$PATH"

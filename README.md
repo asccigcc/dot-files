@@ -15,9 +15,10 @@ This repository contains the following dot files:
   startup time. Ruby (`rubocop`), Python (`ruff` + `basedpyright`), C/C++
   (`clangd`) and Go (`gopls`, `golangci-lint`) are set up; the language
   servers give `gd` definition, `gr` references, `gh` hover and completion,
-  and Python and C/C++ re-lint as you type. The tools themselves are not
-  installed by `./setup` — e.g. `brew install llvm` for clangd,
-  `uv tool install basedpyright`.
+  and Python and C/C++ re-lint as you type. The tools themselves (`ruff`,
+  `basedpyright`, `clangd`, `clang-format`, …) come from
+  [os-recipies](https://github.com/asccigcc/os-recipies), not `./setup`; on
+  macOS `clangd` is the Command Line Tools' `/usr/bin/clangd`.
 - **Zsh** (`.zshrc`) — Oh My Zsh with a curated plugin set.
 - **Bash** (`.bashrc`) — Oh My Bash (when installed) plus the Go/asdf/`~/.local/bin`
   PATH; mainly for the Debian boxes, which run bash.
